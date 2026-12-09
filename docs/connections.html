@@ -1,0 +1,359 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<title>Chroma 19036 Tester — การเชื่อมต่อ</title>
+<style>
+  @page { size: A4; margin: 16mm 15mm 16mm 15mm; }
+  :root { --ink:#1c2430; --muted:#5b6676; --line:#d5dbe4; --blue:#2563eb; --red:#c62828; --soft:#f3f6fa; --amber:#9a5b00; }
+  body { font-family: "Leelawadee UI", "Tahoma", sans-serif; color: var(--ink); font-size: 10.5pt; line-height: 1.55; margin: 0; background:#fff; }
+  h1 { font-size: 20pt; margin: 0 0 4px; }
+  h2 { font-size: 13.5pt; margin: 22px 0 8px; padding-bottom: 4px; border-bottom: 2px solid var(--ink); break-after: avoid; }
+  h3 { font-size: 11pt; margin: 14px 0 6px; break-after: avoid; }
+  p { margin: 6px 0; }
+  .sub { color: var(--muted); margin-bottom: 14px; }
+  code, .mono { font-family: "Cascadia Mono", Consolas, monospace; font-size: 9pt; }
+  code { background: var(--soft); padding: 0 3px; border-radius: 3px; }
+  table { width: 100%; border-collapse: collapse; margin: 6px 0 10px; font-size: 9.5pt; break-inside: auto; }
+  tr { break-inside: avoid; }
+  th, td { border: 1px solid var(--line); padding: 4px 6px; text-align: left; vertical-align: top; }
+  th { background: var(--soft); font-weight: 600; }
+  .box { border: 1px solid var(--line); border-left: 4px solid var(--blue); background: var(--soft); padding: 8px 10px; margin: 8px 0; border-radius: 4px; break-inside: avoid; }
+  .warn { border-left-color: var(--red); background: #fdf1f1; }
+  .note { border-left-color: var(--amber); background: #fff8eb; }
+  ol, ul { margin: 4px 0 6px; padding-left: 22px; }
+  li { margin: 2px 0; }
+  .diagram { width: 100%; margin: 6px 0 4px; break-inside: avoid; }
+  .cap { color: var(--muted); font-size: 9pt; text-align: center; margin-bottom: 8px; }
+  .toc { columns: 2; font-size: 10pt; margin: 6px 0 0; }
+  .pb { break-before: page; }
+  .seq td:first-child { width: 28px; text-align: center; color: var(--muted); }
+</style>
+</head>
+<body>
+
+<h1>Chroma 19036 Tester — การเชื่อมต่อ</h1>
+<div class="sub">โปรแกรมทดสอบการควบคุม Chroma 19036 Wound Component EST Analyzer ผ่าน Ethernet · โฟลเดอร์ <code>D:\Chroma DCR</code> · เว็บที่ port 5174 · ฉบับ 27 พ.ย. 2026</div>
+
+<div class="box">
+  <b>สรุปสั้น ๆ</b> — เบราว์เซอร์คุยกับโปรแกรมผ่าน <b>HTTP port 5174</b> (REST + ข้อมูลสดแบบ SSE)
+  โปรแกรมถือการเชื่อมต่อ <b>TCP port 2101</b> กับเครื่อง Chroma <b>เส้นเดียว</b> ส่งคำสั่ง SCPI ทีละบรรทัดตามคิว
+  ผลเทสและ log เก็บลง SQLite + ไฟล์ log รายวัน / ถ้าไม่มีเครื่องจริงใช้ <b>เครื่องจำลอง</b> ที่อยู่ในโปรแกรมแทนได้
+</div>
+
+<div class="toc">
+  1. ภาพรวม<br>2. การสั่งงาน (วิธีใช้)<br>3. เบราว์เซอร์ ↔ โปรแกรม (port 5174)<br>4. โปรแกรม ↔ เครื่อง Chroma (TCP 2101)<br>
+  5. คิวคำสั่ง และ STOP<br>6. วงจรการเชื่อมต่อ (ต่อ / ตรวจ / หลุด)<br>7. ลำดับคำสั่งตอนเทส 1 รอบ<br>
+  8. คำสั่ง SCPI ที่ใช้<br>9. การเก็บข้อมูล<br>10. เครื่องจำลอง<br>11. ค่าตั้ง<br>12. แก้ปัญหาการเชื่อมต่อ<br>13. ความปลอดภัย
+</div>
+
+<h2>1. ภาพรวม</h2>
+<svg class="diagram" viewBox="0 0 760 330" xmlns="http://www.w3.org/2000/svg" font-family="Leelawadee UI, Tahoma, sans-serif" font-size="12">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#334155"/></marker>
+  </defs>
+  <!-- browsers -->
+  <rect x="10" y="40" width="150" height="120" rx="8" fill="#f3f6fa" stroke="#94a3b8"/>
+  <text x="85" y="62" text-anchor="middle" font-weight="700">เบราว์เซอร์</text>
+  <text x="85" y="82" text-anchor="middle" font-size="11">Chrome / Edge</text>
+  <text x="85" y="100" text-anchor="middle" font-size="11">กี่แท็บ / กี่เครื่องก็ได้</text>
+  <text x="85" y="122" text-anchor="middle" font-size="10.5" fill="#5b6676">ทดสอบ · Steps · ผลการเทส</text>
+  <text x="85" y="138" text-anchor="middle" font-size="10.5" fill="#5b6676">Log · Console · ตั้งค่า</text>
+
+  <!-- app -->
+  <rect x="235" y="20" width="270" height="200" rx="8" fill="#eef4ff" stroke="#2563eb" stroke-width="1.5"/>
+  <text x="370" y="42" text-anchor="middle" font-weight="700">Chroma19036.Web (ASP.NET Core)</text>
+  <text x="370" y="58" text-anchor="middle" font-size="11" fill="#5b6676">http://0.0.0.0:5174 · start.bat</text>
+  <rect x="252" y="70" width="236" height="38" rx="5" fill="#fff" stroke="#94a3b8"/>
+  <text x="370" y="86" text-anchor="middle" font-size="11">REST API /api/* + SSE /api/events</text>
+  <text x="370" y="101" text-anchor="middle" font-size="10.5" fill="#5b6676">หน้าเว็บ HTML/JS (wwwroot)</text>
+  <rect x="252" y="116" width="236" height="56" rx="5" fill="#fff" stroke="#2563eb"/>
+  <text x="370" y="133" text-anchor="middle" font-size="11" font-weight="700">TesterService (เจ้าของเครื่องคนเดียว)</text>
+  <text x="370" y="149" text-anchor="middle" font-size="10.5">คิวด่วน (STOP/START) + คิวปกติ</text>
+  <text x="370" y="164" text-anchor="middle" font-size="10.5">ต่อใหม่อัตโนมัติ · ตรวจทุก 2 วิ</text>
+  <rect x="252" y="180" width="236" height="30" rx="5" fill="#fff" stroke="#94a3b8"/>
+  <text x="370" y="199" text-anchor="middle" font-size="10.5">TcpScpiTransport · บรรทัดจบ LF · timeout 2 วิ</text>
+
+  <!-- device -->
+  <rect x="590" y="40" width="160" height="120" rx="8" fill="#fdf1f1" stroke="#c62828" stroke-width="1.5"/>
+  <text x="670" y="64" text-anchor="middle" font-weight="700">Chroma 19036</text>
+  <text x="670" y="84" text-anchor="middle" font-size="11">192.168.1.194</text>
+  <text x="670" y="100" text-anchor="middle" font-size="11">TCP 2101 · FW 3.04</text>
+  <text x="670" y="122" text-anchor="middle" font-size="10.5" fill="#c62828">AC 5 kV / DC 6 kV</text>
+  <text x="670" y="138" text-anchor="middle" font-size="10.5" fill="#5b6676">INTERLOCK · STOP · GFI</text>
+
+  <!-- arrows -->
+  <line x1="162" y1="90" x2="232" y2="90" stroke="#334155" stroke-width="1.5" marker-end="url(#a)" marker-start="url(#a)"/>
+  <text x="197" y="82" text-anchor="middle" font-size="10.5">HTTP</text>
+  <text x="197" y="106" text-anchor="middle" font-size="10.5">5174</text>
+  <line x1="507" y1="100" x2="587" y2="100" stroke="#c62828" stroke-width="2" marker-end="url(#a)" marker-start="url(#a)"/>
+  <text x="547" y="92" text-anchor="middle" font-size="10.5">TCP 2101</text>
+  <text x="547" y="116" text-anchor="middle" font-size="10.5">SCPI</text>
+
+  <!-- storage -->
+  <rect x="235" y="255" width="128" height="62" rx="6" fill="#f3f6fa" stroke="#94a3b8"/>
+  <text x="299" y="276" text-anchor="middle" font-size="11" font-weight="700">SQLite</text>
+  <text x="299" y="292" text-anchor="middle" font-size="10" class="mono">data/chroma19036.db</text>
+  <text x="299" y="307" text-anchor="middle" font-size="10" fill="#5b6676">ผลเทส · log · snapshot</text>
+  <rect x="377" y="255" width="128" height="62" rx="6" fill="#f3f6fa" stroke="#94a3b8"/>
+  <text x="441" y="276" text-anchor="middle" font-size="11" font-weight="700">ไฟล์ log รายวัน</text>
+  <text x="441" y="292" text-anchor="middle" font-size="10">logs/chroma-YYYYMMDD.log</text>
+  <text x="441" y="307" text-anchor="middle" font-size="10" fill="#5b6676">ทุก TX / RX</text>
+  <line x1="299" y1="222" x2="299" y2="252" stroke="#334155" stroke-width="1.2" marker-end="url(#a)"/>
+  <line x1="441" y1="222" x2="441" y2="252" stroke="#334155" stroke-width="1.2" marker-end="url(#a)"/>
+
+  <!-- simulator -->
+  <rect x="590" y="235" width="160" height="82" rx="8" fill="#fff" stroke="#94a3b8" stroke-dasharray="5 4"/>
+  <text x="670" y="257" text-anchor="middle" font-weight="700" font-size="11.5">เครื่องจำลอง (ทางเลือก)</text>
+  <text x="670" y="275" text-anchor="middle" font-size="10.5">127.0.0.1:2101</text>
+  <text x="670" y="292" text-anchor="middle" font-size="10.5" fill="#5b6676">อยู่ในโปรแกรมเดียวกัน</text>
+  <text x="670" y="307" text-anchor="middle" font-size="10.5" fill="#5b6676">เปิด / ปิดที่หน้า ตั้งค่า</text>
+  <path d="M507,200 C560,200 560,276 587,276" fill="none" stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#a)"/>
+</svg>
+<div class="cap">รูป 1 — ใช้เครื่องจริง <b>หรือ</b> เครื่องจำลองอย่างใดอย่างหนึ่งในเวลาเดียวกัน</div>
+
+<table>
+  <tr><th style="width:24%">ช่วง</th><th style="width:22%">ช่องทาง</th><th>หน้าที่</th></tr>
+  <tr><td>เบราว์เซอร์ ↔ โปรแกรม</td><td>HTTP <b>5174</b></td><td>หน้าเว็บ, สั่งงานผ่าน REST, รับสถานะ / ค่าสด / log แบบ SSE</td></tr>
+  <tr><td>โปรแกรม ↔ Chroma</td><td>TCP <b>2101</b> (LAN)</td><td>คำสั่ง SCPI เป็นข้อความ จบบรรทัดด้วย LF — ต่อเส้นเดียว</td></tr>
+  <tr><td>โปรแกรม ↔ ที่เก็บข้อมูล</td><td>ไฟล์ในเครื่อง</td><td>SQLite <code>data/chroma19036.db</code> + <code>logs/chroma-YYYYMMDD.log</code></td></tr>
+  <tr><td>โปรแกรม ↔ เครื่องจำลอง</td><td>TCP 127.0.0.1:2101</td><td>ใช้แทนเครื่องจริงตอนพัฒนา / ทดสอบ (ไม่จ่ายไฟ)</td></tr>
+</table>
+
+<h2 class="pb">2. การสั่งงาน (วิธีใช้)</h2>
+
+<h3>2.1 เปิดโปรแกรมและเชื่อมต่อ</h3>
+<table class="seq">
+  <tr><td>1</td><td>ดับเบิลคลิก <code>D:\Chroma DCR\start.bat</code> (หน้าต่างดำต้องเปิดค้างไว้ ปิด = โปรแกรมหยุด)</td></tr>
+  <tr><td>2</td><td>เปิด Chrome / Edge ไปที่ <code>http://localhost:5174</code> (จาก PC อื่น: <code>http://&lt;IP ของ PC นี้&gt;:5174</code>)</td></tr>
+  <tr><td>3</td><td>หน้า <b>ตั้งค่า</b> → กล่อง "การเชื่อมต่อ": ใส่ <b>IP ของเครื่อง</b> (192.168.1.194) และ <b>Port</b> (2101), เอาติ๊ก "ใช้เครื่องจำลอง" ออก → กด <b>บันทึก + เชื่อมต่อ</b></td></tr>
+  <tr><td>4</td><td>ดูแถบสถานะด้านบน: จุดเขียว + <b>พร้อม</b> + <span class="mono">19036 FW 3.04</span> + จำนวน step = ต่อได้แล้ว / ถ้าหลุดโปรแกรมต่อใหม่เอง หรือกด <b>ต่อใหม่</b></td></tr>
+</table>
+
+<h3>2.2 เทส (หน้า ทดสอบ)</h3>
+<table class="seq">
+  <tr><td>1</td><td>ใส่ <b>SN</b> (ไม่บังคับ — ใช้เป็นป้ายค้นหาผลภายหลัง)</td></tr>
+  <tr><td>2</td><td>กด <b>START</b> → dialog เตือนไฟแรงสูง → ตรวจว่าไม่มีใครแตะชิ้นงาน → กด <b>ยืนยัน จ่ายไฟ</b></td></tr>
+  <tr><td>3</td><td>กล่อง <b>ค่าสด</b> แสดง step ที่กำลังเทส, โหมด, ค่าวัด, เวลาที่เหลือ</td></tr>
+  <tr><td>4</td><td>จบแล้วขึ้น <b>PASS / FAIL / ABORT</b> ตัวใหญ่ + ตารางผลราย step (ค่าวัด, สาเหตุที่ FAIL)</td></tr>
+  <tr><td>⛔</td><td>หยุดกลางคัน: ปุ่ม <b>STOP</b> แดงมุมขวาล่าง (มีทุกหน้า) หรือกด <b>Esc</b> — ไม่ต้องยืนยัน</td></tr>
+</table>
+
+<h3>2.3 แก้ step และโปรแกรม (หน้า Steps)</h3>
+<ul>
+  <li><b>อ่าน step จากเครื่อง</b> → ขึ้นการ์ดทีละ step พร้อมค่าปัจจุบัน</li>
+  <li>แก้ค่าในช่อง (ช่องที่แก้เป็น<b>สีเหลือง</b>) → <b>เขียนลงเครื่อง</b> ของ step นั้น → ✔ เขียว = เครื่องรับ / ✖ แดง = ไม่รับ พร้อมเหตุผล</li>
+  <li>พิมพ์ค่าแบบย่อได้: <code>1.5k</code> = 1500, <code>3m</code> = 0.003, <code>50M</code> = 50 ล้าน, <code>OFF</code>, <code>CONT</code>, <code>KEY</code>, <code>10%</code>, channel <code>(@1(1,3))</code></li>
+  <li><b>ลบ step</b> / <b>เพิ่ม step (ทดลอง)</b> · IWT: <b>📈 กราฟ Sample</b> (ดู waveform + ช่วงตัดสิน) และ <b>SAMPLE GET</b> (จ่ายไฟ ใส่งานดีก่อน)</li>
+  <li>กล่อง <b>โปรแกรม (memory 1-200)</b>: <b>อ่านรายชื่อ</b> → <b>โหลด (*RCL)</b> เอาโปรแกรมมาใช้ / <b>บันทึกทับ (*SAV)</b> เก็บ step ที่แก้ไว้ถาวร</li>
+  <li>แก้ step = แก้แค่ค่าที่ใช้งานอยู่ <b>ถ้าไม่บันทึกทับ memory ค่าจะหายเมื่อโหลดโปรแกรมอื่น / ปิดเครื่อง</b> · ก่อนแก้ทุกครั้งมีสำเนาเก็บใน "สำเนา step ก่อนแก้"</li>
+</ul>
+
+<h3>2.4 หน้าอื่น</h3>
+<table>
+  <tr><th style="width:18%">หน้า</th><th>ใช้ทำอะไร</th></tr>
+  <tr><td><b>ตั้งค่า</b></td><td>การเชื่อมต่อ · อ่าน error queue · เครื่องจำลอง (ผลที่จะได้ / จำลองสายหลุด / ไม่ตอบ) ·
+    Correction: <b>OPEN GET</b> (ถอดงานออก), <b>SHORT GET</b> (ลัด fixture DCR) · ตั้งค่าเครื่อง (SYSTEM): <b>อ่านจากเครื่อง</b> → แก้ → <b>เขียนลงเครื่อง</b> (AFTER FAIL, Trigger source, GFI ฯลฯ)</td></tr>
+  <tr><td><b>ผลการเทส</b></td><td>ค้นหาตาม SN / วันที่ / ผล → คลิกรอบเทสดูราย step + waveform IWT → Export CSV</td></tr>
+  <tr><td><b>Log</b></td><td>ทุกคำสั่งที่ส่ง (TX) / คำตอบ (RX) / timeout แบบสด (ติ๊ก "แสดงสด") · ค้นตามเวลา / ประเภท / run # / คำค้น · Export CSV · ดาวน์โหลดไฟล์ log รายวัน</td></tr>
+  <tr><td><b>Console</b></td><td>พิมพ์คำสั่ง SCPI เองแล้วกด <b>ส่ง</b> (คำสั่งที่ลงท้าย <code>?</code> ได้คำตอบกลับ) · คำสั่งจ่ายไฟ (STAR, *TRG, CORR ... GET) ต้องยืนยัน · คำสั่ง RS232-only ถูกบล็อก · ใช้ได้เฉพาะตอนเครื่องว่าง</td></tr>
+</table>
+
+<h3>2.5 กดอะไร → โปรแกรมสั่งเครื่องอย่างไร</h3>
+<table>
+  <tr><th style="width:30%">ผู้ใช้กด</th><th>โปรแกรมส่งให้เครื่อง (สรุป)</th></tr>
+  <tr><td>บันทึก + เชื่อมต่อ</td><td>เปิด TCP 2101 → <code>*IDN?</code> → <code>SAF:STAT?</code> → <code>FUNC?</code> → <code>SYST:TCON:FAIL:OPER?</code> → <code>SAF:SNUM?</code> → <code>SYST:ERR?</code></td></tr>
+  <tr><td>START + ยืนยัน</td><td><code>SAF:STAT?</code> → <code>SYST:ERR?</code> → <code>SAF:STAR</code> → วน <code>SAF:FETC? ...</code> → จบอ่าน <code>SAF:RES:...</code></td></tr>
+  <tr><td>STOP / Esc</td><td><code>SAF:STOP</code> (แซงคิว หยุดงานอ่านที่ค้างอยู่)</td></tr>
+  <tr><td>อ่าน step จากเครื่อง</td><td><code>SAF:SNUM?</code> → <code>SAF:STEP&lt;n&gt;:MODE?</code> → อ่านทุกช่องของโหมดนั้น (รวม 12 query ต่อบรรทัด)</td></tr>
+  <tr><td>เขียนลงเครื่อง</td><td>ส่งเฉพาะช่องที่เปลี่ยน เช่น <code>SAF:STEP1:DCR:LIM:HIGH 1.6</code> → <code>SYST:ERR?</code> → อ่านกลับมาเทียบ</td></tr>
+  <tr><td>ลบ step</td><td><code>SAF:STEP&lt;n&gt;:DEL</code></td></tr>
+  <tr><td>โหลด / บันทึกทับ memory</td><td><code>*RCL n</code> / <code>MEM:STAT:DEF "ชื่อ",n</code> + <code>*SAV n</code></td></tr>
+  <tr><td>📈 กราฟ Sample</td><td><code>SAF:STEP&lt;n&gt;:IWT:CORR:SAMP:VOLT?</code> + <code>SAF:RES:STEP&lt;n&gt;:IWT:WAV:VOLT?</code> (อ่านอย่างเดียว ไม่จ่ายไฟ)</td></tr>
+  <tr><td>SAMPLE GET / OPEN GET / SHORT GET</td><td><code>SAF:STEP&lt;n&gt;:IWT:CORR:SAMP GET</code> / <code>SAF:STAR:CORR:OPEN GET</code> / <code>SAF:STAR:CORR:SHOR GET</code> (จ่ายไฟ)</td></tr>
+  <tr><td>ตั้งค่าเครื่อง → เขียน</td><td>เช่น <code>SYST:TCON:FAIL:OPER STOP</code>, <code>TRIG:SOUR MAN</code></td></tr>
+</table>
+
+<h2>3. เบราว์เซอร์ ↔ โปรแกรม (port 5174)</h2>
+<ul>
+  <li>เปิด <code>http://&lt;IP ของ PC ที่รันโปรแกรม&gt;:5174</code> (บน PC เครื่องนั้นเอง: <code>http://localhost:5174</code>) — รันด้วย <code>start.bat</code></li>
+  <li><b>ไม่มี login</b> และไม่ส่ง MES — ใครเปิดหน้าได้ก็สั่งเครื่องได้ จึงควรใช้ใน LAN ที่ควบคุมได้เท่านั้น</li>
+  <li>โปรแกรมฟังที่ <code>0.0.0.0</code> → PC อื่นเปิดได้ ถ้า Windows Firewall อนุญาต port 5174 ขาเข้า</li>
+  <li>เปิดหลายแท็บ / หลายเครื่องพร้อมกันได้ ทุกแท็บเห็นสถานะเดียวกัน คำสั่งจากทุกแท็บเข้า<b>คิวเดียวกัน</b> ไม่ชนกัน</li>
+</ul>
+
+<h3>3.1 ข้อมูลสด (Server-Sent Events) — <code>GET /api/events</code></h3>
+<p>ทุกหน้าเปิด connection SSE ค้างไว้ หลุดแล้วเบราว์เซอร์ต่อใหม่เอง (แถบสถานะขึ้น "ข้อมูลสดขาดการเชื่อมต่อ")</p>
+<table>
+  <tr><th style="width:22%">event</th><th>ส่งเมื่อ / ข้อมูล</th></tr>
+  <tr><td><code>status</code></td><td>สถานะเปลี่ยน: เชื่อมต่อไหม, IDN / FW, จำนวน step, เครื่อง RUNNING, งานที่ทำอยู่ (busy), คำเตือน</td></tr>
+  <tr><td><code>live</code></td><td>ระหว่างเทสทุก ~300 ms: step, โหมด, ค่าวัด MET1–3, เวลาที่เหลือของ step</td></tr>
+  <tr><td><code>runStarted</code> / <code>runCompleted</code></td><td>เริ่มเทส / จบเทสพร้อมผลราย step</td></tr>
+  <tr><td><code>operationDone</code></td><td>งานที่จ่ายไฟอื่นจบ (OPEN / SHORT / SAMPLE GET)</td></tr>
+  <tr><td><code>log</code></td><td>ทุกบรรทัดที่ส่ง / รับกับเครื่อง (หน้า Log แสดงสด)</td></tr>
+</table>
+
+<h3>3.2 REST API หลัก (<code>/api/...</code>)</h3>
+<table>
+  <tr><th style="width:38%">Method / Path</th><th>หน้าที่</th></tr>
+  <tr><td><code>GET /status</code></td><td>สถานะปัจจุบัน (snapshot)</td></tr>
+  <tr><td><code>PUT /connection</code> · <code>POST /connect</code></td><td>ตั้ง IP / port / ใช้เครื่องจำลองไหม · สั่งต่อใหม่</td></tr>
+  <tr><td><code>POST /start/prepare</code> → <code>POST /start</code></td><td>เริ่มเทส: ขอ token (อายุ 15 วิ ใช้ได้ครั้งเดียว) แล้วยืนยัน</td></tr>
+  <tr><td><code>POST /stop</code></td><td>หยุดทันที (คิวด่วน) — ปุ่ม STOP แดงทุกหน้า / ปุ่ม Esc</td></tr>
+  <tr><td><code>GET /steps</code> · <code>GET|PUT|DELETE /steps/{n}</code> · <code>POST /steps</code></td><td>อ่าน / แก้ / ลบ / เพิ่ม step (<code>?sub=</code> สำหรับ sub step)</td></tr>
+  <tr><td><code>GET /steps/{n}/waves</code> · <code>POST /steps/{n}/sample</code></td><td>กราฟ IWT (Sample + ครั้งล่าสุด) · SAMPLE GET (จ่ายไฟ, ต้องมี token)</td></tr>
+  <tr><td><code>GET /programs</code> · <code>POST /programs/{n}/recall|save</code></td><td>รายชื่อ memory 1–200 · โหลด (*RCL) / บันทึกทับ (*SAV)</td></tr>
+  <tr><td><code>GET|PUT /system</code> · <code>POST /correction</code></td><td>ค่ารวมของเครื่อง · OPEN / SHORT GET (จ่ายไฟ)</td></tr>
+  <tr><td><code>POST /console</code> · <code>GET /errors</code></td><td>ส่งคำสั่ง SCPI เอง · อ่านคิว error ของเครื่อง</td></tr>
+  <tr><td><code>GET /results</code>, <code>/results/{id}</code>, <code>/results/export.csv</code></td><td>ประวัติผลเทส</td></tr>
+  <tr><td><code>GET /logs</code>, <code>/logs/export.csv</code>, <code>/logs/files</code></td><td>log คำสั่ง / ไฟล์ log รายวัน</td></tr>
+  <tr><td><code>GET /health</code></td><td>ตรวจว่าโปรแกรมทำงาน (ไม่อยู่ใต้ /api)</td></tr>
+</table>
+
+<h2 class="pb">4. โปรแกรม ↔ เครื่อง Chroma (TCP 2101)</h2>
+<table>
+  <tr><th style="width:30%">หัวข้อ</th><th>ค่า / พฤติกรรม</th></tr>
+  <tr><td>ปลายทาง</td><td>IP <b>192.168.1.194</b> port <b>2101</b> — แก้ได้ที่หน้า <b>ตั้งค่า</b> แล้วโปรแกรมจำไว้ใน database</td></tr>
+  <tr><td>รูปแบบ</td><td>SCPI ข้อความ ASCII, ส่ง 1 บรรทัดจบด้วย <code>LF</code>, คำตอบจบด้วย <code>LF</code>, ยาวไม่เกิน 8192 ตัวอักษร (คู่มือ 7.4)</td></tr>
+  <tr><td>จำนวน connection</td><td><b>1 เส้น</b> ตลอดเวลา (TCP NoDelay + KeepAlive) — โปรแกรมอื่นที่ต่อพร้อมกันอาจแย่งคำตอบ ไม่ควรเปิดคู่กัน</td></tr>
+  <tr><td>timeout</td><td>ต่อ 3 วิ · คำสั่งทั่วไป <b>2 วิ</b> · อ่าน waveform 5 วิ — เกินแล้ว<b>ปิด socket แล้วต่อใหม่</b> (กันคำตอบเก่ามาปนคำสั่งถัดไป)</td></tr>
+  <tr><td>ความเร็วจริงที่วัดได้</td><td>เครื่องตอบ ~<b>250 ms ต่อ 1 บรรทัด</b> ไม่ว่าบรรทัดนั้นมีกี่ query</td></tr>
+  <tr><td>รวม query</td><td>อ่าน step / โปรแกรม / ค่าตั้ง รวมครั้งละ 12 query ในบรรทัดเดียว: <code>A?;:B?;:C?</code> → <code>a;b;c</code> (อ่าน 13 step จาก ~60 วิ เหลือ ~10 วิ) ถ้าตอบไม่ครบจะถอยไปถามทีละตัว</td></tr>
+  <tr><td>ค่าพิเศษ</td><td><code>9.9E37</code> = INF · <code>9.91E37</code> = OFF / ไม่มีค่า · ช่องที่ค่าต่ำสุด &gt; 0 เครื่องจริงตอบ <code>0</code> แทน OFF</td></tr>
+  <tr><td>รูปย่อคำสั่ง</td><td><code>SAFety</code> ย่อเป็น <b>SAF</b> (ไม่ใช่ SAFE) · <code>TIME:SWITCH</code> ต้องพิมพ์เต็ม</td></tr>
+  <tr><td>คำสั่งที่บล็อก</td><td><code>SYST:KLOC</code>, <code>SYST:LOCK:REL</code>, <code>SYST:LOCK:REQ</code>, <code>RES:AREP</code> — ใช้ได้แค่ RS232 ส่งทาง LAN ไม่ได้</td></tr>
+</table>
+
+<div class="box note"><b>เครือข่าย:</b> PC ที่รันโปรแกรมต้องอยู่ subnet เดียวกับเครื่อง (192.168.1.x) หรือ route ถึงกันได้
+ตั้ง IP ของเครื่องที่หน้าเครื่อง (SYSTEM &gt; LAN) — เครื่องตอบ <code>ping</code> ได้ และ port 2101 ต้องไม่ถูก firewall กั้น</div>
+
+<h2>5. คิวคำสั่ง และ STOP</h2>
+<p>ทุกคำสั่งไปเครื่องผ่าน <b>TesterService</b> ตัวเดียว ทำทีละงาน จึงไม่มีคำสั่งสองตัวส่งซ้อนบน socket เดียวกัน</p>
+<ul>
+  <li><b>คิวด่วน</b>: STOP และ START — ได้ทำก่อนคิวปกติเสมอ</li>
+  <li><b>งานยาวที่ขัดจังหวะได้</b> (อ่าน step / โปรแกรม / ค่าตั้ง / waveform): ตรวจระหว่างบรรทัด ถ้ามี STOP / START เข้ามาจะหยุดงานนั้นทันที
+  → STOP รอนานสุดแค่บรรทัดที่กำลังส่ง (~0.3 วิ) แถบสถานะแสดง "⏳ งานที่ทำอยู่"</li>
+  <li>กด STOP ระหว่างที่ START ยังรอคิว → <b>ไม่ส่ง SAF:STAR</b> เลย และบันทึกรอบนั้นเป็น Aborted</li>
+  <li>เทสนานเกิน <b>MaxRunSeconds = 120 วิ</b> → โปรแกรมส่ง STOP เอง</li>
+  <li>งานที่จ่ายไฟ (START, OPEN / SHORT / SAMPLE GET, คำสั่ง STAR / *TRG ใน Console) ต้องมี dialog ยืนยัน + token อายุ 15 วิ (กันกดเบิ้ล / ยิงซ้ำ)</li>
+</ul>
+
+<h2>6. วงจรการเชื่อมต่อ</h2>
+<svg class="diagram" viewBox="0 0 760 150" xmlns="http://www.w3.org/2000/svg" font-family="Leelawadee UI, Tahoma, sans-serif" font-size="11.5">
+  <defs><marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#334155"/></marker></defs>
+  <g text-anchor="middle">
+    <rect x="5" y="40" width="120" height="44" rx="22" fill="#f3f6fa" stroke="#94a3b8"/><text x="65" y="67">Disconnected</text>
+    <rect x="160" y="40" width="120" height="44" rx="22" fill="#f3f6fa" stroke="#94a3b8"/><text x="220" y="67">Connecting</text>
+    <rect x="315" y="40" width="100" height="44" rx="22" fill="#e8f6ee" stroke="#0f9d58"/><text x="365" y="67" font-weight="700">Idle</text>
+    <rect x="450" y="40" width="130" height="44" rx="22" fill="#fdf1f1" stroke="#c62828"/><text x="515" y="60">Starting →</text><text x="515" y="76">Running</text>
+    <rect x="615" y="40" width="140" height="44" rx="22" fill="#f3f6fa" stroke="#94a3b8"/><text x="685" y="67">Collecting (อ่านผล)</text>
+  </g>
+  <line x1="125" y1="62" x2="157" y2="62" stroke="#334155" marker-end="url(#b)"/>
+  <line x1="280" y1="62" x2="312" y2="62" stroke="#334155" marker-end="url(#b)"/>
+  <line x1="415" y1="62" x2="447" y2="62" stroke="#334155" marker-end="url(#b)"/>
+  <line x1="580" y1="62" x2="612" y2="62" stroke="#334155" marker-end="url(#b)"/>
+  <path d="M685,86 C685,125 365,125 365,88" fill="none" stroke="#334155" marker-end="url(#b)"/>
+  <text x="525" y="132" text-anchor="middle" font-size="10.5" fill="#5b6676">จบ → บันทึกผล → กลับ Idle</text>
+  <path d="M365,38 C365,22 65,22 65,37" fill="none" stroke="#c62828" stroke-dasharray="5 4" marker-end="url(#b)"/>
+  <text x="215" y="12" text-anchor="middle" font-size="10.5" fill="#c62828">timeout / หลุด → ต่อใหม่ 0.5 → 1 → 2 → 5 วิ</text>
+</svg>
+<div class="cap">รูป 2 — สถานะของโปรแกรม (แสดงที่แถบสถานะทุกหน้า)</div>
+
+<h3>6.1 ตอนต่อติด (ครั้งแรก / ต่อใหม่)</h3>
+<table class="seq">
+  <tr><td>1</td><td><code>*IDN?</code> → <span class="mono">Chroma,19036,190360001554,3.04</span> เก็บรุ่น / FW (FW ≥ 3.00 ใช้รหัสผลแบบ <code>:STAT?</code> ได้)</td></tr>
+  <tr><td>2</td><td><code>SAF:STAT?</code> — ถ้าได้ <b>RUNNING</b> ทั้งที่โปรแกรมไม่ได้สั่ง → ส่ง <code>SAF:STOP</code> + ขึ้นเตือน</td></tr>
+  <tr><td>3</td><td>ถ้าหลุดระหว่างเทส → คำสั่งแรกหลังต่อได้คือ <code>SAF:STOP</code> แล้วบันทึกรอบนั้นเป็น Aborted</td></tr>
+  <tr><td>4</td><td><code>FUNC?</code> (ต้องเป็น "GENeral"), <code>SYST:TCON:FAIL:OPER?</code> (AFTER FAIL), <code>SAF:SNUM?</code> (จำนวน step)</td></tr>
+  <tr><td>5</td><td><code>SYST:ERR?</code> วนจนได้ <code>0,"No error"</code> — ล้าง error เก่าที่ค้างในเครื่อง</td></tr>
+</table>
+
+<h3>6.2 ระหว่างเชื่อมต่อ</h3>
+<ul>
+  <li><b>ตอนว่าง</b>: ส่ง <code>SAF:STAT?</code> ทุก 2 วิ (heartbeat) — ไม่ตอบ = ถือว่าหลุด / เจอ RUNNING ที่เริ่มจากหน้าเครื่องหรือ Handler = ขึ้นเตือน กด STOP ได้</li>
+  <li><b>ตอนเทส</b>: ส่ง <code>SAF:FETC? STEP,MODE,MET1,MET2,MET3,TLE</code> + <code>SAF:STAT?</code> ทุก ~300 ms</li>
+  <li><b>ปิดโปรแกรมระหว่างเทส</b>: ส่ง <code>SAF:STOP</code> ก่อนปิด</li>
+</ul>
+
+<h2 class="pb">7. ลำดับคำสั่งตอนเทส 1 รอบ</h2>
+<table class="seq">
+  <tr><td>1</td><td>หน้าเว็บ: ใส่ SN → กด START → dialog ยืนยันจ่ายไฟ (โฟกัสที่ "ยกเลิก") → <code>/start/prepare</code> + <code>/start</code></td></tr>
+  <tr><td>2</td><td>ตรวจก่อนเริ่ม: <code>SAF:STAT?</code> ต้อง STOPPED · ล้าง <code>SYST:ERR?</code> · บันทึกรอบเทสลง DB (Running)</td></tr>
+  <tr><td>3</td><td><code>SAF:STAR</code> → <code>SAF:STAT?</code> ต้องได้ RUNNING ภายใน 2 วิ (ไม่ได้ = STOP + แจ้ง error)</td></tr>
+  <tr><td>4</td><td>วนอ่านค่าสด (ข้อ 6.2) จนเครื่องตอบ STOPPED</td></tr>
+  <tr><td>5</td><td>อ่านผล: <code>SAF:RES:TOT?</code>, <code>SAF:RES:ALL:MODE?</code>, <code>SAF:RES:ALL:STAT?</code>, <code>SAF:RES:ALL:MET1?</code>…, <code>SAF:RES:ALL:TIME:TEST?</code>
+  (+ waveform ของ step IWT: <code>SAF:RES:STEP&lt;n&gt;:IWT:WAV:VOLT?</code>)</td></tr>
+  <tr><td>6</td><td>แปลรหัสผล: 6 = PASS, 4 = ABORT, โหมด×100+สาเหตุ = FAIL (เช่น 304 = IR LOW FAIL) → บันทึก DB → ส่ง <code>runCompleted</code> ให้ทุกแท็บ</td></tr>
+</table>
+
+<h2>8. คำสั่ง SCPI ที่ใช้</h2>
+<table>
+  <tr><th style="width:24%">เรื่อง</th><th>คำสั่ง</th></tr>
+  <tr><td>ข้อมูลเครื่อง / error</td><td><code>*IDN?</code> · <code>SYST:ERR?</code> · <code>FUNC?</code></td></tr>
+  <tr><td>เริ่ม / หยุด / สถานะ</td><td><code>SAF:STAR</code> · <code>SAF:STOP</code> · <code>SAF:STAT?</code></td></tr>
+  <tr><td>ค่าสด</td><td><code>SAF:FETC? STEP,MODE,MET1,MET2,MET3,TLE</code></td></tr>
+  <tr><td>ผลเทส</td><td><code>SAF:RES:TOT?</code> · <code>SAF:RES:ALL:MODE?</code> · <code>SAF:RES:ALL:STAT?</code> (FW&lt;3: <code>SAF:RES:ALL?</code>) · <code>SAF:RES:ALL:MET1..8?</code> · <code>SAF:RES:ALL:TIME:TEST?</code></td></tr>
+  <tr><td>step</td><td><code>SAF:SNUM?</code> · <code>SAF:STEP&lt;n&gt;:MODE?</code> · <code>SAF:STEP&lt;n&gt;:&lt;โหมด&gt;:&lt;ค่า&gt;</code> (อ่าน / ตั้ง) · <code>SAF:STEP&lt;n&gt;:DEL</code> · sub step: <code>SAF:STEP&lt;n&gt;:SUB&lt;s&gt;:...</code></td></tr>
+  <tr><td>โปรแกรม (memory)</td><td><code>*RCL n</code> · <code>*SAV n</code> · <code>MEM:STAT:DEF:NAME? n</code> · <code>MEM:STAT:DEF "ชื่อ",n</code></td></tr>
+  <tr><td>IWT</td><td><code>SAF:STEP&lt;n&gt;:IWT:CORR:SAMP GET</code> (SAMPLE GET) · <code>...:CORR:SAMP:VOLT?</code> (Sample 512 จุด) · <code>SAF:RES:STEP&lt;n&gt;:IWT:WAV:VOLT?</code> (ครั้งล่าสุด)</td></tr>
+  <tr><td>Correction</td><td><code>SAF:STAR:CORR:OPEN GET</code> · <code>SAF:STAR:CORR:SHOR GET</code> · <code>SAF:STAR:CORR:SAMP GET</code></td></tr>
+  <tr><td>ค่ารวมเครื่อง</td><td><code>SYST:TCON:FAIL:OPER</code> (AFTER FAIL) · <code>TRIG:SOUR</code> (IMM / EXT / MAN) · <code>SYST:TCON:...</code> (GFI, PASS HOLD ฯลฯ)</td></tr>
+</table>
+
+<h2>9. การเก็บข้อมูล</h2>
+<table>
+  <tr><th style="width:30%">ที่เก็บ</th><th>เนื้อหา</th></tr>
+  <tr><td><code>data/chroma19036.db</code> (SQLite)</td><td><code>test_runs</code> รอบเทส (SN, เวลา, ผล, IDN, โปรแกรม) · <code>test_step_results</code> ผลราย step + waveform IWT ·
+  <code>command_logs</code> ทุก TX / RX / TIMEOUT · <code>step_snapshots</code> สำเนา step ก่อนแก้ / ลบ / บันทึกทับ · <code>settings</code> IP / port / เครื่องจำลอง</td></tr>
+  <tr><td><code>logs/chroma-YYYYMMDD.log</code></td><td>log ข้อความรายวัน (เวลา, ทิศทาง, คำสั่ง, เวลาที่ใช้) — ดาวน์โหลดได้ที่หน้า Log</td></tr>
+  <tr><td>อายุข้อมูล</td><td>log เก็บ 90 วัน (<code>Logs:RetentionDays</code>) · ทั้งสองอยู่ใต้ <code>src\Chroma19036.Web</code></td></tr>
+</table>
+
+<h2>10. เครื่องจำลอง (Simulator)</h2>
+<ul>
+  <li>อยู่ในโปรแกรมเดียวกัน เปิด TCP ปลอมที่ <code>127.0.0.1:2101</code> ตอบ SCPI แบบเดียวกับ 19036 (มี step / memory / waveform ตัวอย่าง) <b>ไม่จ่ายไฟจริง</b></li>
+  <li>เลือกใช้ที่หน้า <b>ตั้งค่า</b> (ติ๊ก "ใช้เครื่องจำลอง") — แถบสถานะขึ้นป้าย "เครื่องจำลอง"</li>
+  <li>จำลองสถานการณ์ได้: PASS ทั้งหมด / FAIL ที่ step N / สุ่ม · ตัดสาย (<code>/sim/drop</code>) · ไม่ตอบ (<code>/sim/hang</code>) · หน่วงต่อบรรทัด (<code>/sim/delay</code>)</li>
+  <li>ใช้ทดสอบโปรแกรม / สคริปต์ทดสอบอัตโนมัติ — <b>ห้ามรันสคริปต์ทดสอบ START กับเครื่องจริง</b> (สคริปต์ตรวจและไม่ยอมรันถ้าไม่ใช่เครื่องจำลอง)</li>
+</ul>
+
+<h2 class="pb">11. ค่าตั้ง (<code>src\Chroma19036.Web\appsettings.json</code>)</h2>
+<table>
+  <tr><th style="width:34%">ค่า</th><th style="width:16%">ตอนนี้</th><th>ความหมาย</th></tr>
+  <tr><td><code>Urls</code></td><td>http://0.0.0.0:5174</td><td>port ของหน้าเว็บ</td></tr>
+  <tr><td><code>Tester:Host</code> / <code>Port</code></td><td>(ค่าเริ่มต้น)</td><td>IP / port ตั้งต้น — ค่าที่ตั้งจากหน้าเว็บ (192.168.1.194:2101) จำใน DB และใช้ก่อน</td></tr>
+  <tr><td><code>Tester:CommandTimeoutMs</code></td><td>2000</td><td>รอคำตอบนานสุดต่อคำสั่ง</td></tr>
+  <tr><td><code>Tester:PollIntervalMs</code></td><td>300</td><td>อ่านค่าสดระหว่างเทสทุกกี่ ms</td></tr>
+  <tr><td><code>Tester:HeartbeatMs</code></td><td>2000</td><td>ตรวจสถานะตอนว่างทุกกี่ ms</td></tr>
+  <tr><td><code>Tester:MaxRunSeconds</code></td><td>120</td><td>เทสนานเกินนี้ส่ง STOP อัตโนมัติ</td></tr>
+  <tr><td><code>Tester:ReadIwtWaveforms</code></td><td>true</td><td>เก็บ waveform ของ step IWT หลังเทส</td></tr>
+  <tr><td><code>Simulator:Enabled</code> / <code>Port</code> / <code>Scenario</code></td><td>—</td><td>ค่าตั้งต้นของเครื่องจำลอง (เลือกจริงที่หน้า ตั้งค่า)</td></tr>
+  <tr><td><code>ConnectionStrings:Default</code></td><td>data/chroma19036.db</td><td>ไฟล์ database</td></tr>
+  <tr><td><code>Logs:RetentionDays</code> / <code>Folder</code></td><td>90 / logs</td><td>อายุ log / โฟลเดอร์ไฟล์ log</td></tr>
+</table>
+<p>แก้ไฟล์นี้แล้วต้องปิดเปิดโปรแกรมใหม่ (ปิดหน้าต่าง start.bat แล้วเปิดใหม่) · ต้องมี .NET Runtime 8 ขึ้นไป</p>
+
+<h2>12. แก้ปัญหาการเชื่อมต่อ</h2>
+<table>
+  <tr><th style="width:32%">อาการ</th><th>ตรวจ / แก้</th></tr>
+  <tr><td>เปิดหน้าเว็บไม่ได้</td><td>start.bat ยังเปิดอยู่ไหม · ใช้ port 5174 ถูกไหม · เปิดจาก PC อื่น: firewall อนุญาต 5174 ไหม · <code>http://localhost:5174/health</code></td></tr>
+  <tr><td>"ต่อ 192.168.1.194:2101 ไม่ได้ / ไม่ทันเวลา"</td><td>เครื่องเปิดอยู่ · สาย LAN · <code>ping 192.168.1.194</code> · PC อยู่ 192.168.1.x · IP ในหน้า ตั้งค่า ตรงกับหน้าเครื่อง · ไม่มีโปรแกรมอื่นต่อเครื่องค้างไว้</td></tr>
+  <tr><td>"เครื่องไม่ตอบภายใน 2000 ms: ..."</td><td>คำสั่งผิด / ถาม step ที่ไม่มี (เช่น step 4 ทั้งที่มี 3 step) เครื่องจะเงียบ แล้วขึ้น error <code>-114 Header suffix out of range</code> — โปรแกรมต่อใหม่ให้เอง ดูรายละเอียดที่หน้า Log</td></tr>
+  <tr><td>"ข้อมูลสดขาดการเชื่อมต่อ"</td><td>หน้าเว็บหลุดจากโปรแกรม (ไม่ใช่เครื่องหลุด) — รอต่อเอง หรือรีเฟรชหน้า</td></tr>
+  <tr><td>เตือน "เครื่องกำลังเทสอยู่ (โปรแกรมไม่ได้สั่ง)"</td><td>มีคนกด START ที่หน้าเครื่อง / Handler — ตรวจหน้าเครื่อง กด "รับทราบ" หรือกด STOP</td></tr>
+  <tr><td>กด START แล้ว Aborted ทันที</td><td>ดูหน้า Log: STOP ถูกส่งก่อนไหม · <code>FUNC?</code> ไม่ใช่ GENeral · error ค้างในเครื่อง · INTERLOCK เปิดอยู่</td></tr>
+</table>
+
+<h2>13. ความปลอดภัย</h2>
+<div class="box warn">
+  เครื่องจ่ายไฟได้สูงสุด <b>AC 5 kV / DC 6 kV</b> และหน้าเว็บนี้ไม่มี login
+  <ul>
+    <li>ซอฟต์แวร์ STOP ได้<b>เฉพาะตอนที่ยังต่อเครื่องได้</b> — ถ้า LAN หลุดต้องพึ่ง <b>ปุ่ม STOP หน้าเครื่อง</b>, <b>INTERLOCK</b> หลังเครื่อง และ <b>GFI</b> (ควรเปิดไว้)</li>
+    <li>ทุกงานที่จ่ายไฟมี dialog ยืนยัน ตรวจว่าไม่มีใครสัมผัสชิ้นงาน / สาย / fixture ก่อนกด</li>
+    <li>ปุ่ม STOP แดงมุมจอ (หรือ Esc) กดได้ทุกหน้า ทุกเวลา</li>
+    <li>ใช้เสร็จแล้วโหลดโปรแกรมใช้งานจริงกลับ (เช่น memory #1) ก่อนส่งเครื่องคืนไลน์</li>
+  </ul>
+</div>
+
+</body>
+</html>

@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Chroma19036.Core/Chroma19036.Core.csproj" />
+    <Project Path="src/Chroma19036.Simulator/Chroma19036.Simulator.csproj" />
+    <Project Path="src/Chroma19036.Station/Chroma19036.Station.csproj" />
+    <Project Path="src/Chroma19036.Web/Chroma19036.Web.csproj" />
+  </Folder>
+</Solution>

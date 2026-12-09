@@ -1,0 +1,24 @@
+# build output
+bin/
+obj/
+publish/
+.vs/
+*.user
+
+# โปรเจกต์เว็บทดสอบ (ไม่ขึ้น GitHub)
+src/Chroma19036.Web/
+start.bat
+
+# ข้อมูล / log / ความลับตอนรัน
+*.db
+*.db-shm
+*.db-wal
+logs/
+*.log
+*.pfx
+*.p12
+*.key
+*.pem
+.env
+.env.*
+*.bak
